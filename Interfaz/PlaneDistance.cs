@@ -23,6 +23,7 @@ namespace Interfaz
             this.listaAviones = listaAviones;
             this.fila = fila;
             TemaVisual.Aplicar(this);
+            this.Text = "Flight Control · Distancias entre vuelos";
         }
         private void PlaneDistance_Load(object sender, EventArgs e)
         {

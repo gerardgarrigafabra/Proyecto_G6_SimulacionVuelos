@@ -147,6 +147,7 @@ namespace Interfaz
         {
             //Amb tots els forms, apliquem el tema visual.
             TemaVisual.Aplicar(this);
+            this.Text = "Flight Control · Planes de vuelo";
         }
     }
 }

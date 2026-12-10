@@ -26,6 +26,11 @@ namespace Interfaz
             CrearInterfaz();
             AplicarEstiloMenu();
             CrearBarraEstado();
+
+            new CompanyList().CrearTabla();
+            ToolStripMenuItem menuCompañias = new ToolStripMenuItem("Gestión de compañías");
+            menuCompañias.Click += new EventHandler(this.menuCompañias_Click);
+            menúSimulacionToolStripMenuItem.DropDownItems.Add(menuCompañias);
         }
         private void CrearInterfaz()
         {
@@ -129,6 +134,12 @@ namespace Interfaz
             {
                 MessageBox.Show("Por favor, introduzca los datos de los dos vuelos.");
             }
+        }
+
+        private void menuCompañias_Click(object sender, EventArgs e)
+        {
+            CompanyForm form = new CompanyForm();
+            form.ShowDialog();
         }
 
         private void button1_Click(object sender, EventArgs e)

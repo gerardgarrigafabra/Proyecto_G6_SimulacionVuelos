@@ -16,6 +16,7 @@
                 Position finalPosition; // posicion final
                 double velocidad;
                 string company = "-";
+                double velocidadOriginal;
 
                 // Constructures
                 public FlightPlan(string id, double cpx, double cpy, double fpx, double fpy, double velocidad)
@@ -25,6 +26,7 @@
                     this.initialPosition = this.currentPosition;
                     this.finalPosition = new Position(fpx, fpy);
                     this.velocidad = velocidad;
+                    this.velocidadOriginal = velocidad;
                 }
 
                 // Metodos
@@ -83,6 +85,11 @@
                 public string GetCompany()
                 {
                     return this.company;
+                }
+
+                public double GetVelocidadOriginal()
+                {
+                    return this.velocidadOriginal;
                 }
 
                 // Restart

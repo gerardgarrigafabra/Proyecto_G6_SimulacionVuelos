@@ -21,6 +21,12 @@ namespace Interfaz
             InitializeComponent();
             this.usuarios = usuarios;
             TemaVisual.Aplicar(this);
+            TemaVisual.AplicarCabecera(this, "NUEVO USUARIO", "Crea tu cuenta para acceder al simulador");
+            this.Text = "Flight Control · Registro";
+
+            // Enter = Registrar, Escape = Cancelar
+            this.AcceptButton = buttonRegistrar;
+            this.CancelButton = buttonCancelar;
         }
 
         private void buttonRegistrar_Click(object sender, EventArgs e)

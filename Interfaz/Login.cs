@@ -1,5 +1,4 @@
 ﻿using FlightLib;
-using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -31,6 +30,12 @@ namespace Interfaz
             }
 
             TemaVisual.Aplicar(this);
+            TemaVisual.AplicarCabecera(this, "FLIGHT CONTROL", "Acceso al sistema de control de tráfico aéreo");
+            this.Text = "Flight Control · Acceso";
+
+            // Enter = Entrar, Escape = Cancelar
+            this.AcceptButton = buttonEntrar;
+            this.CancelButton = buttonCancelar;
         }
 
         private void buttonEntrar_Click(object sender, EventArgs e)

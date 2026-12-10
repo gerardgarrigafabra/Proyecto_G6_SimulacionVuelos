@@ -18,6 +18,7 @@ namespace Interfaz
         {
             InitializeComponent();
             TemaVisual.Aplicar(this);
+            this.Text = "Flight Control · Parámetros de simulación";
         }
 
         private void buttonCargar_Click(object sender, EventArgs e)
