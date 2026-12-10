@@ -18,7 +18,31 @@ namespace Interfaz
         {
             InitializeComponent();
             this.avionEscogido = avionEscogido;
+
+            // Dos filas nuevas debajo de la compañía
+            Company c = new CompanyList().Buscar(avionEscogido.GetCompany());
+            int paso = txtCompany.Top - txtDestino.Top;
+            AñadirFila("Teléfono", c.GetTelefono(), paso);
+            AñadirFila("Email", c.GetEmail(), 2 * paso);
+            button1.Top = button1.Top + 2 * paso;
+            this.ClientSize = new Size(this.ClientSize.Width, this.ClientSize.Height + 2 * paso);
             TemaVisual.Aplicar(this);
+        }
+
+        private void AñadirFila(string titulo, string valor, int desplazamiento)
+        {
+            Label etiqueta = new Label();
+            etiqueta.Text = titulo;
+            etiqueta.AutoSize = true;
+            etiqueta.Location = new Point(label6.Left, label6.Top + desplazamiento);
+            this.Controls.Add(etiqueta);
+
+            TextBox caja = new TextBox();
+            caja.Text = valor;
+            caja.ReadOnly = true;
+            caja.Location = new Point(txtCompany.Left, txtCompany.Top + desplazamiento);
+            caja.Width = txtCompany.Width;
+            this.Controls.Add(caja);
         }
 
         private void InfoAvion_Load(object sender, EventArgs e)

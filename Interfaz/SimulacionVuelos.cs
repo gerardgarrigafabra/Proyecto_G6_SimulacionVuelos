@@ -26,6 +26,14 @@ namespace Interfaz
         public SimulacionVuelos(FlightPlanList listaAviones, int tiempoCiclo, int distSeguridad)
         {
             InitializeComponent();
+
+            Button informe = new Button();
+            informe.Text = "Informe cambios";
+            informe.Size = buttonGuardar.Size;
+            informe.Location = new Point(buttonGuardar.Left - buttonGuardar.Width - 10, buttonGuardar.Top);
+            informe.Click += new EventHandler(this.informe_Click);
+            this.Controls.Add(informe);
+
             TemaVisual.Aplicar(this);
 
             this.listaAviones = listaAviones;
@@ -253,6 +261,37 @@ namespace Interfaz
                 catch (IOException)
                 {
                     MessageBox.Show("ERROR: no se ha podido guardar el fichero");
+                }
+            }
+        }
+
+        private void informe_Click(object sender, EventArgs e)
+        {
+            timer1.Stop();
+            AutoMov.Text = "Movimiento Automatico";
+
+            if (listaAviones.HayCambiosVelocidad() == false)
+            {
+                MessageBox.Show("No hay cambios de velocidad que informar");
+            }
+            else
+            {
+                SaveFileDialog dialogo = new SaveFileDialog();
+                dialogo.Filter = "Ficheros de texto|*.txt";
+                dialogo.Title = "Guardar el informe de cambios";
+                dialogo.ShowDialog();
+
+                if (dialogo.FileName != "")
+                {
+                    try
+                    {
+                        listaAviones.GuardarInforme(dialogo.FileName, distanciaSeguridad, new CompanyList());
+                        MessageBox.Show("Informe guardado");
+                    }
+                    catch (IOException)
+                    {
+                        MessageBox.Show("ERROR: no se ha podido guardar el fichero");
+                    }
                 }
             }
         }

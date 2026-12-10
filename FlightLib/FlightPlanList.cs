@@ -175,10 +175,8 @@ namespace FlightLib
                     if (copias[i].ConflictoFuturo(copias[j], distanciaSeguridad))
                     {
                         hayAlgunConflictoFinal = true;
-                        break;
                     }
                 }
-                if (hayAlgunConflictoFinal) break;
             }
 
             // 4. Si s'han resolt tots els conflictes satisfactòriament, apliquem les noves velocitats als vols originals
@@ -262,6 +260,78 @@ namespace FlightLib
             {
                 return false;
             }
+        }
+
+        public bool HayCambiosVelocidad()
+        {
+            bool hayCambios = false;
+            for (int i = 0; i < vector.Count; i++)
+            {
+                if (vector[i].GetVelocidad() != vector[i].GetVelocidadOriginal())
+                    hayCambios = true;
+            }
+            return hayCambios;
+        }
+
+        // Copia de un vuelo en su posición inicial con la velocidad indicada
+        private FlightPlan CopiaInicial(FlightPlan f, double velocidad)
+        {
+            return new FlightPlan(f.GetId(),
+                f.GetInitialPosition().GetX(), f.GetInitialPosition().GetY(),
+                f.GetFinalPosition().GetX(), f.GetFinalPosition().GetY(), velocidad);
+        }
+
+        private string Contacto(FlightPlan f, CompanyList companias)
+        {
+            Company c = companias.Buscar(f.GetCompany());
+            return "Compañía: " + c.GetNombre() + " | Teléfono: " + c.GetTelefono() + " | Email: " + c.GetEmail();
+        }
+
+        // Escribe cada cambio de velocidad con los contactos de las compañías implicadas
+        public void GuardarInforme(string fichero, double distanciaSeguridad, CompanyList companias)
+        {
+            StreamWriter W = new StreamWriter(fichero);
+            W.WriteLine("INFORME DE CAMBIOS DE VELOCIDAD");
+
+            for (int i = 0; i < vector.Count; i++)
+            {
+                FlightPlan F = vector[i];
+                if (F.GetVelocidad() != F.GetVelocidadOriginal())
+                {
+                    W.WriteLine();
+                    W.WriteLine("Vuelo " + F.GetId() + ": velocidad " + F.GetVelocidadOriginal().ToString("F2") +
+                        " -> " + F.GetVelocidad().ToString("F2"));
+                    W.WriteLine("  " + Contacto(F, companias));
+
+                    FlightPlan antes = CopiaInicial(F, F.GetVelocidadOriginal());
+                    for (int j = 0; j < vector.Count; j++)
+                    {
+                        FlightPlan otro = CopiaInicial(vector[j], vector[j].GetVelocidadOriginal());
+                        if (j != i && antes.ConflictoFuturo(otro, distanciaSeguridad))
+                        {
+                            W.WriteLine("  Conflicto inicial con el vuelo " + vector[j].GetId());
+                            W.WriteLine("    " + Contacto(vector[j], companias));
+                        }
+                    }
+                }
+            }
+
+            bool quedan = false;
+            for (int i = 0; i < vector.Count; i++)
+            {
+                for (int j = i + 1; j < vector.Count; j++)
+                {
+                    if (CopiaInicial(vector[i], vector[i].GetVelocidad()).ConflictoFuturo(
+                        CopiaInicial(vector[j], vector[j].GetVelocidad()), distanciaSeguridad))
+                        quedan = true;
+                }
+            }
+            if (quedan)
+            {
+                W.WriteLine();
+                W.WriteLine("AVISO: con estas velocidades todavía hay conflictos.");
+            }
+            W.Close();
         }
 
         // Funció que guarda la llista de plans de vol en un fitxer de text (BLO3)
