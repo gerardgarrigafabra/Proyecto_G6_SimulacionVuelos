@@ -115,21 +115,21 @@ namespace Interfaz
                     listaAviones = new FlightPlanList();
                     bool cargaCorrecta = listaAviones.leerFichero(dialogo.FileName);
 
-                    if (cargaCorrecta == false)
+                    if (listaAviones.GetListSize() < 2)
                     {
-                        MessageBox.Show("ERROR: el fichero contiene datos incorrectos");
-                        listaAviones = new FlightPlanList();
+                        MessageBox.Show("ERROR: se necesitan al menos 2 vuelos válidos");
                         return;
                     }
-                    if (listaAviones.GetListSize() < 2) //Comprovem que hi hagi almenys 2 vols
+
+                    if (cargaCorrecta==false)
                     {
-                        MessageBox.Show("ERROR: el fichero debe contener al menos 2 vuelos");
-                        listaAviones = new FlightPlanList();
-                        return;
+                        MessageBox.Show(
+                            "Algunas líneas tenían un formato incorrecto. " + "Se han cargado los vuelos válidos: " + listaAviones.GetListSize());
                     }
                     else
                     {
-                        MessageBox.Show("Datos cargados correctamente: " + listaAviones.GetListSize() + " vuelos");
+                        MessageBox.Show(
+                            "Datos cargados correctamente: " + listaAviones.GetListSize() + " vuelos");
                     }
                 }
                 catch (FormatException)

@@ -231,6 +231,7 @@ namespace FlightLib
         public bool leerFichero(string fichero)
         {
             StreamReader R = new StreamReader(fichero);
+            bool todoCorrecto = true;
 
             string linea = R.ReadLine();
 
@@ -242,17 +243,24 @@ namespace FlightLib
                 {
                     if (trozos.Length == 7)
                     {
-                        FlightPlan F = new FlightPlan(trozos[0], Convert.ToDouble(trozos[2]),
+                        try 
+                        {
+                            FlightPlan F = new FlightPlan(trozos[0], Convert.ToDouble(trozos[2]),
                             Convert.ToDouble(trozos[3]), Convert.ToDouble(trozos[4]), Convert.ToDouble(trozos[5]),
                             Convert.ToDouble(trozos[6]));
 
-                        F.SetCompany(trozos[1]);
-                        vector.Add(F);
+                            F.SetCompany(trozos[1]);
+                            vector.Add(F);
+                        }
+                        catch(FormatException)
+                        {
+                            todoCorrecto = false;
+                        }
+                        
                     }
                     else
                     {
-                        R.Close();
-                        return false;
+                        todoCorrecto = false;
                     }
                 }
 
@@ -260,7 +268,7 @@ namespace FlightLib
             }
 
             R.Close();
-            return true;
+            return todoCorrecto;
         }
 
         // Funció que guarda les posicions actuals de tots els avions en una llista de Position

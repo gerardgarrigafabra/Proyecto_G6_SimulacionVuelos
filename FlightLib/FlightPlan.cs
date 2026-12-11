@@ -109,6 +109,10 @@
                 public void Mover(double tiempo)
                 // Mueve el vuelo a la posición correspondiente a viajar durante el tiempo que se recibe como parámetro
                 {
+                    if (HasArrived())
+                    {
+                        return;
+                    }
                     //Calculamos la distancia recorrida en el tiempo dado
                     double distancia = tiempo * this.velocidad / 60;
 

@@ -74,6 +74,28 @@ namespace Interfaz
         //Movemos los aviones y comprobamos si hay conflicto, en caso de que lo haya, mostramos un mensaje de alerta
         private void Mover_Click(object sender, EventArgs e)
         {
+            // Comprobamos si queda algún vuelo que no haya llegado
+            bool quedanEnMovimiento = false;
+            for (int i = 0; i < listaAviones.GetListSize(); i++)
+            {
+                if (listaAviones.GetFlightPlan(i).HasArrived() == false)
+                {
+                    quedanEnMovimiento = true;
+                }
+            }
+
+            // Si todos han llegado, paramos el movimiento automático y no hacemos nada más
+            if (quedanEnMovimiento == false)
+            {
+                timer1.Stop();
+                AutoMov.Text = "Movimiento Automatico";
+                return;
+            }
+
+            historialposiciones.Push(listaAviones.GuardarPosiciones());
+            listaAviones.Mover(tiempoCiclo);
+            Panel.Refresh();
+
             historialposiciones.Push(listaAviones.GuardarPosiciones());
             listaAviones.Mover(tiempoCiclo);
             Panel.Refresh();
@@ -325,6 +347,48 @@ namespace Interfaz
 
             MessageBox.Show("Todos los vuelos han vuelto a su posición inicial.");
         }
+
+        private void corregirVelBtn_Click(object sender, EventArgs e)
+        {
+            timer1.Stop();
+            AutoMov.Text = "Movimiento Automatico";
+
+            if (listaAviones.HayConflictoFuturo(distanciaSeguridad) == false)
+            {
+                MessageBox.Show("No hay ningún conflicto futuro que resolver.");
+                return;
+            }
+
+            // El método devuelve false cuando consigue resolver el conflicto.
+            bool sigueHabiendoConflicto =
+                listaAviones.ResolverConflictosLista(distanciaSeguridad);
+
+            if (sigueHabiendoConflicto)
+            {
+                MessageBox.Show(
+                    "No se ha podido resolver el conflicto cambiando la velocidad.");
+                return;
+            }
+
+            // Aplicamos las nuevas velocidades desde las posiciones iniciales.
+            listaAviones.RestartList();
+            historialposiciones.Clear();
+
+            for (int i = 0; i < listaAviones.GetListSize(); i++)
+            {
+                listaPictureBoxes[i].Location = new Point(
+                    Convert.ToInt32(
+                        listaAviones.GetFlightPlan(i).GetCurrentPosition().GetX()) - 10,
+                    Convert.ToInt32(
+                        listaAviones.GetFlightPlan(i).GetCurrentPosition().GetY()) - 10);
+            }
+
+            Panel.Refresh();
+            labelAlarma.Visible = false;
+
+            MessageBox.Show("Conflicto resuelto. La simulación se ha reiniciado.");
+        }
+
     }
     
 }

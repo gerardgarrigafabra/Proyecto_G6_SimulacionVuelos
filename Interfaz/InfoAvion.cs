@@ -19,57 +19,81 @@ namespace Interfaz
             InitializeComponent();
             this.Text = "Flight Control · Información del vuelo";
             this.avionEscogido = avionEscogido;
-
-            // Dos filas nuevas debajo de la compañía
-            Company c = new CompanyList().Buscar(avionEscogido.GetCompany());
-            int paso = txtCompany.Top - txtDestino.Top;
-            AñadirFila("Teléfono", c.GetTelefono(), paso);
-            AñadirFila("Email", c.GetEmail(), 2 * paso);
-            button1.Top = button1.Top + 2 * paso;
-            this.ClientSize = new Size(this.ClientSize.Width, this.ClientSize.Height + 2 * paso);
             TemaVisual.Aplicar(this);
         }
 
-        private void AñadirFila(string titulo, string valor, int desplazamiento)
-        {
-            Label etiqueta = new Label();
-            etiqueta.Text = titulo;
-            etiqueta.AutoSize = true;
-            etiqueta.Location = new Point(label6.Left, label6.Top + desplazamiento);
-            this.Controls.Add(etiqueta);
-
-            TextBox caja = new TextBox();
-            caja.Text = valor;
-            caja.ReadOnly = true;
-            caja.Location = new Point(txtCompany.Left, txtCompany.Top + desplazamiento);
-            caja.Width = txtCompany.Width;
-            this.Controls.Add(caja);
-        }
 
         private void InfoAvion_Load(object sender, EventArgs e)
         {
-            //Cargamos la ibformación del avión escogido en los textboxes
-            txtId.Text = avionEscogido.GetId();
-            txtVelocidad.Text = avionEscogido.GetVelocidad().ToString();
-            txtPosicion.Text = avionEscogido.GetCurrentPosition().GetX().ToString() + ", " + avionEscogido.GetCurrentPosition().GetY().ToString();
-            txtDestino.Text= avionEscogido.GetFinalPosition().GetX().ToString() + ", " + avionEscogido.GetFinalPosition().GetY().ToString();
-            txtCompany.Text = avionEscogido.GetCompany();
+            //Cargamos el DataGridView con la información del avión seleccionado
+            dgvInfo.Columns.Add("Col1", "ID");
+            dgvInfo.Columns.Add("ColCompany", "Compañía");
+            dgvInfo.Columns.Add("ColTelefono", "Teléfono");
+            dgvInfo.Columns.Add("ColEmail", "Email");
+            dgvInfo.Columns.Add("Col2", "Velocidad");
+            dgvInfo.Columns.Add("Col3", "Posicion");
+            dgvInfo.Columns.Add("Col4", "Destino");
+            dgvInfo.Columns.Add("ColEstado", "Estado");
+
+            dgvInfo.Dock = DockStyle.Fill;
+            dgvInfo.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+
+            CargarFila();
+
+        }
+
+        private void CargarFila()
+        {
+            dgvInfo.Rows.Clear();
+            //Cargamos los datos del avión seleccionado en el DataGridView
+            CompanyList companias = new CompanyList();
+            Company c = companias.Buscar(avionEscogido.GetCompany());
+
+            string posicion = avionEscogido.GetCurrentPosition().GetX().ToString("F2") + ", " + avionEscogido.GetCurrentPosition().GetY().ToString("F2");
+            string destino = avionEscogido.GetFinalPosition().GetX().ToString("F2") + ", " + avionEscogido.GetFinalPosition().GetY().ToString("F2");
+
+            string estado;
+            //Miramos si el avión ha llegado al destino o no
             if (avionEscogido.HasArrived())
-            {
-                txtEstado.Text = "Ha llegado al destino";
-                txtEstado.ForeColor = TemaVisual.ColorVerde;
-            }
+                estado = "Ha llegado al destino";
             else
-            {
-                txtEstado.Text = "En route";
-                txtEstado.ForeColor = TemaVisual.ColorAcento;
-            }
-                
+                estado = "En ruta";
+
+            dgvInfo.Rows.Add(avionEscogido.GetId(), avionEscogido.GetCompany(), c.GetTelefono(), c.GetEmail(), avionEscogido.GetVelocidad(), posicion, destino, estado);
+
+            // Dejamos la velocidad actual escrita en el textbox
+            velocidadNueva.Text = avionEscogido.GetVelocidad().ToString();
         }
 
         private void button1_Click(object sender, EventArgs e)
         {
             Close();
         }
+
+
+        private void velocidadBtn_Click(object sender, EventArgs e)
+        {
+            try
+            {
+                double nuevaVelocidad = Convert.ToDouble(velocidadNueva.Text);
+
+                if (nuevaVelocidad > 0)
+                {
+                    avionEscogido.SetVelocidad(nuevaVelocidad);
+                    CargarFila(); // refrescamos la tabla con la nueva velocidad
+                }
+                else
+                {
+                    MessageBox.Show("La velocidad debe ser mayor que 0.");
+                }
+            }
+            catch (FormatException)
+            {
+                MessageBox.Show("Escribe un número válido.");
+            }
+
+        }
+
+
     }
 }

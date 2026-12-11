@@ -49,6 +49,7 @@
             this.buttonGuardar = new System.Windows.Forms.Button();
             this.buttonCerrar = new System.Windows.Forms.Button();
             this.reiniciarBtn = new System.Windows.Forms.Button();
+            this.corregirVelBtn = new System.Windows.Forms.Button();
             this.SuspendLayout();
             // 
             // Panel
@@ -250,11 +251,23 @@
             this.reiniciarBtn.UseVisualStyleBackColor = true;
             this.reiniciarBtn.Click += new System.EventHandler(this.reiniciarBtn_Click);
             // 
+            // corregirVelBtn
+            // 
+            this.corregirVelBtn.Location = new System.Drawing.Point(210, 496);
+            this.corregirVelBtn.Margin = new System.Windows.Forms.Padding(3, 5, 3, 5);
+            this.corregirVelBtn.Name = "corregirVelBtn";
+            this.corregirVelBtn.Size = new System.Drawing.Size(192, 105);
+            this.corregirVelBtn.TabIndex = 19;
+            this.corregirVelBtn.Text = "Corregir el conflicto";
+            this.corregirVelBtn.UseVisualStyleBackColor = true;
+            this.corregirVelBtn.Click += new System.EventHandler(this.corregirVelBtn_Click);
+            // 
             // SimulacionVuelos
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(9F, 20F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(1443, 845);
+            this.Controls.Add(this.corregirVelBtn);
             this.Controls.Add(this.reiniciarBtn);
             this.Controls.Add(this.buttonCerrar);
             this.Controls.Add(this.buttonGuardar);
@@ -305,5 +318,6 @@
         private System.Windows.Forms.Button buttonGuardar;
         private System.Windows.Forms.Button buttonCerrar;
         private System.Windows.Forms.Button reiniciarBtn;
+        private System.Windows.Forms.Button corregirVelBtn;
     }
 }
