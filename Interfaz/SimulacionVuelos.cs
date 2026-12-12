@@ -1,26 +1,51 @@
 ﻿using FlightLib;
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.IO;
-using System.Linq;
-using System.Security.Cryptography.X509Certificates;
-using System.Text;
-using System.Threading.Tasks;
+using System.Media;
 using System.Windows.Forms;
+
 namespace Interfaz
 {
     public partial class SimulacionVuelos : Form
     {
-     
         int tiempoCiclo;
-        List<PictureBox> listaPictureBoxes = new List<PictureBox>(); // Llista de pictureboxes
-
-        Stack<List<Position>> historialposiciones = new Stack<List<Position>>(); // Guarda las posiciones de los aviones durante el recorrido
-        FlightPlanList listaAviones = new FlightPlanList();
         int distanciaSeguridad;
+        FlightPlanList listaAviones = new FlightPlanList();
+
+        // Guarda las posiciones de los aviones paso a paso (sirve para dibujar la estela de cada avión)
+        Stack<List<Position>> historialposiciones = new Stack<List<Position>>();
+
+        // ---------- Variables del radar (solo para dibujar) ----------
+        const int TAMANO = 500;              // el radar es un cuadrado de 500 x 500
+        const int ALTO = 540;                // el panel es más alto: debajo del radar hay una barra de información
+        Bitmap buffer;                       // imagen donde se dibuja todo y luego se pasa al panel de golpe (evita parpadeos)
+        System.Windows.Forms.Timer timerRadar;  // anima el barrido del radar y el parpadeo de la alarma
+        int contadorRadar = 0;
+        float anguloBarrido = 0;
+        bool parpadeo = false;
+        bool alarmaActiva = false;
+        int numPasos = 0;                    // pasos de simulación realizados
+        int avionBajoCursor = -1;            // posición en la lista del avión sobre el que está el ratón (-1 = ninguno)
+        List<string> companias = new List<string>();   // companías distintas (cada una tiene su color)
+
+        Color[] coloresCompania = new Color[]
+        {
+            Color.FromArgb(0, 200, 255),     // cian
+            Color.FromArgb(255, 170, 40),    // naranja
+            Color.FromArgb(255, 90, 200),    // rosa
+            Color.FromArgb(140, 255, 120),   // verde claro
+            Color.FromArgb(255, 235, 90),    // amarillo
+            Color.FromArgb(170, 130, 255)    // violeta
+        };
+
+        Font fuenteId = new Font("Consolas", 9, FontStyle.Bold);
+        Font fuentePequena = new Font("Consolas", 8);
+        Font fuenteCuadricula = new Font("Consolas", 7);
+        Font fuenteGrande = new Font("Consolas", 11, FontStyle.Bold);
 
 
         public SimulacionVuelos(FlightPlanList listaAviones, int tiempoCiclo, int distSeguridad)
@@ -39,53 +64,603 @@ namespace Interfaz
             this.listaAviones = listaAviones;
             this.tiempoCiclo = tiempoCiclo;
             this.distanciaSeguridad = distSeguridad;
-
         }
 
-        //Dibujamos las lineas de los vuelos y los circulos de seguridad
-        private void Panel_Paint(object sender, PaintEventArgs e)
-        {   
-            for ( int i = 0; i < listaAviones.GetListSize(); i++ )
-            {
-                Pen myPen = new Pen(Color.Blue);
-                e.Graphics.DrawLine(myPen,
-                    (float)listaAviones.GetFlightPlan(i).GetInitialPosition().GetX(), (float)listaAviones.GetFlightPlan(i).GetInitialPosition().GetY(),
-                    (float)listaAviones.GetFlightPlan(i).GetFinalPosition().GetX(), (float)listaAviones.GetFlightPlan(i).GetFinalPosition().GetY());
-
-                myPen.Dispose();
-                
-                using (Graphics g = Panel.CreateGraphics())
-                using (Pen pen = new Pen(Color.Red, 2))
-                {
-                    int radio = distanciaSeguridad/2;
-                    int diametro = radio * 2;
-
-                    g.DrawEllipse(
-                        pen,
-                        (float)listaAviones.GetFlightPlan(i).GetCurrentPosition().GetX() - radio,
-                        (float)listaAviones.GetFlightPlan(i).GetCurrentPosition().GetY() - radio,
-                        diametro,
-                        diametro);
-
-                }
-            }
-        }
-
-        //Movemos los aviones y comprobamos si hay conflicto, en caso de que lo haya, mostramos un mensaje de alerta
-        private void Mover_Click(object sender, EventArgs e)
+        // ============================================================
+        //   CARGA DEL FORMULARIO
+        // ============================================================
+        private void SimulacionVuelos_Load(object sender, EventArgs e)
         {
-            // Comprobamos si queda algún vuelo que no haya llegado
-            bool quedanEnMovimiento = false;
+            Panel.Dock = DockStyle.None;
+            Panel.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            Panel.Size = new Size(TAMANO, ALTO);
+            Panel.MinimumSize = new Size(TAMANO, ALTO);
+            Panel.MaximumSize = new Size(TAMANO, ALTO);
+            Panel.BackColor = Color.FromArgb(8, 18, 30);
+
+            buffer = new Bitmap(TAMANO, ALTO);
+
+            // Los números de los ejes ahora se dibujan dentro del radar
+            label1.Visible = false;
+            label2.Visible = false;
+            label3.Visible = false;
+            label4.Visible = false;
+
+            // Estilo de la alarma
+            labelAlarma.Font = new Font("Segoe UI", 14, FontStyle.Bold);
+            labelAlarma.ForeColor = Color.FromArgb(255, 70, 70);
+            labelAlarma.Padding = new Padding(8, 4, 8, 4);
+
+            // Lista de compañías distintas, en el orden en que aparecen
             for (int i = 0; i < listaAviones.GetListSize(); i++)
             {
-                if (listaAviones.GetFlightPlan(i).HasArrived() == false)
+                string compania = listaAviones.GetFlightPlan(i).GetCompany();
+                if (companias.Contains(compania) == false)
                 {
-                    quedanEnMovimiento = true;
+                    companias.Add(compania);
                 }
             }
 
-            // Si todos han llegado, paramos el movimiento automático y no hacemos nada más
-            if (quedanEnMovimiento == false)
+            // Eventos del ratón sobre el radar (así se puede clicar en un avión)
+            Panel.MouseMove += new MouseEventHandler(Panel_MouseMove);
+            Panel.MouseClick += new MouseEventHandler(Panel_MouseClick);
+            Panel.MouseLeave += new EventHandler(Panel_MouseLeave);
+            this.FormClosed += new FormClosedEventHandler(SimulacionVuelos_FormClosed);
+
+            ActualizarAlarma(false);
+
+            // Timer del radar: cada 50 ms gira el barrido y se redibuja
+            timerRadar = new System.Windows.Forms.Timer(this.components);
+            timerRadar.Interval = 50;
+            timerRadar.Tick += new EventHandler(timerRadar_Tick);
+            timerRadar.Start();
+        }
+
+        private void SimulacionVuelos_FormClosed(object sender, FormClosedEventArgs e)
+        {
+            timerRadar.Stop();
+            buffer.Dispose();
+        }
+
+        // Cada tick: gira el barrido, cambia el parpadeo y redibuja el radar
+        private void timerRadar_Tick(object sender, EventArgs e)
+        {
+            contadorRadar++;
+
+            anguloBarrido = anguloBarrido + 3;
+            if (anguloBarrido >= 360)
+            {
+                anguloBarrido = anguloBarrido - 360;
+            }
+
+            // El parpadeo cambia cada 8 ticks (0,4 segundos)
+            parpadeo = (contadorRadar / 8) % 2 == 0;
+
+            if (alarmaActiva == true)
+            {
+                if (parpadeo == true)
+                {
+                    labelAlarma.BackColor = Color.FromArgb(200, 30, 30);
+                    labelAlarma.ForeColor = Color.White;
+                }
+                else
+                {
+                    labelAlarma.BackColor = Color.FromArgb(11, 20, 33);
+                    labelAlarma.ForeColor = Color.FromArgb(255, 70, 70);
+                }
+            }
+
+            Panel.Invalidate();
+        }
+
+        // ============================================================
+        //   DIBUJO DEL RADAR
+        // ============================================================
+
+        // Dibuja todo el radar en el buffer y después lo copia al panel
+        private void Panel_Paint(object sender, PaintEventArgs e)
+        {
+            if (buffer == null)
+            {
+                return;
+            }
+
+            Graphics g = Graphics.FromImage(buffer);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.AntiAlias;
+
+            g.Clear(Color.FromArgb(6, 13, 22));
+
+            // Todo el radar se dibuja dentro del cuadrado de 500 x 500 (nada se sale a la barra de abajo)
+            g.SetClip(new Rectangle(0, 0, TAMANO, TAMANO));
+            DibujarFondo(g);
+            DibujarRutas(g);
+            DibujarEstelas(g);
+            DibujarCirculos(g);
+            DibujarAviones(g);
+            DibujarMarcoAlarma(g);
+            DibujarTarjeta(g);
+            g.ResetClip();
+
+            DibujarBarra(g);
+
+            g.Dispose();
+            e.Graphics.DrawImage(buffer, 0, 0);
+        }
+
+        // Fondo oscuro, cuadrícula, anillos, números de los ejes y barrido del radar
+        private void DibujarFondo(Graphics g)
+        {
+            SolidBrush fondo = new SolidBrush(Color.FromArgb(8, 18, 30));
+            g.FillRectangle(fondo, 0, 0, TAMANO, TAMANO);
+            fondo.Dispose();
+
+            // Cuadrícula: línea fina cada 50 y más marcada cada 100
+            Pen lineaFina = new Pen(Color.FromArgb(22, 120, 170, 220));
+            Pen lineaGruesa = new Pen(Color.FromArgb(55, 120, 170, 220));
+            SolidBrush textoEjes = new SolidBrush(Color.FromArgb(120, 140, 170, 200));
+
+            for (int v = 0; v <= TAMANO; v = v + 50)
+            {
+                if (v % 100 == 0)
+                {
+                    g.DrawLine(lineaGruesa, v, 0, v, TAMANO);
+                    g.DrawLine(lineaGruesa, 0, v, TAMANO, v);
+
+                    // Números de los ejes
+                    g.DrawString(v.ToString(), fuenteCuadricula, textoEjes, v + 2, 2);
+                    if (v > 0)
+                    {
+                        g.DrawString(v.ToString(), fuenteCuadricula, textoEjes, 2, v + 2);
+                    }
+                }
+                else
+                {
+                    g.DrawLine(lineaFina, v, 0, v, TAMANO);
+                    g.DrawLine(lineaFina, 0, v, TAMANO, v);
+                }
+            }
+
+            // Anillos concéntricos del radar (centro en 250, 250)
+            Pen anillo = new Pen(Color.FromArgb(45, 60, 220, 140));
+            for (int radio = 100; radio <= 300; radio = radio + 100)
+            {
+                g.DrawEllipse(anillo, 250 - radio, 250 - radio, radio * 2, radio * 2);
+            }
+
+            // Barrido: una cuña que se va apagando detrás de la línea
+            for (int k = 0; k < 8; k++)
+            {
+                SolidBrush cuna = new SolidBrush(Color.FromArgb(34 - k * 4, 60, 220, 140));
+                g.FillPie(cuna, 250 - 360, 250 - 360, 720, 720, anguloBarrido - 5 * (k + 1), 5);
+                cuna.Dispose();
+            }
+            double radianes = anguloBarrido * Math.PI / 180.0;
+            Pen lineaBarrido = new Pen(Color.FromArgb(110, 60, 220, 140), 1.5f);
+            g.DrawLine(lineaBarrido, 250, 250,
+                250 + (float)(360 * Math.Cos(radianes)), 250 + (float)(360 * Math.Sin(radianes)));
+
+            lineaFina.Dispose();
+            lineaGruesa.Dispose();
+            textoEjes.Dispose();
+            anillo.Dispose();
+            lineaBarrido.Dispose();
+        }
+
+        // Dibuja la ruta de cada vuelo: lo recorrido (tenue), lo que falta (a trazos) y el destino
+        private void DibujarRutas(Graphics g)
+        {
+            for (int i = 0; i < listaAviones.GetListSize(); i++)
+            {
+                FlightPlan vuelo = listaAviones.GetFlightPlan(i);
+                Color color = ColorDeVuelo(vuelo);
+
+                float x0 = (float)vuelo.GetInitialPosition().GetX();
+                float y0 = (float)vuelo.GetInitialPosition().GetY();
+                float xc = (float)vuelo.GetCurrentPosition().GetX();
+                float yc = (float)vuelo.GetCurrentPosition().GetY();
+                float xf = (float)vuelo.GetFinalPosition().GetX();
+                float yf = (float)vuelo.GetFinalPosition().GetY();
+
+                Pen recorrido = new Pen(Color.FromArgb(70, color), 1f);
+                g.DrawLine(recorrido, x0, y0, xc, yc);
+
+                Pen pendiente = new Pen(Color.FromArgb(160, color), 1.5f);
+                pendiente.DashStyle = DashStyle.Dash;
+                g.DrawLine(pendiente, xc, yc, xf, yf);
+
+                // Destino: círculo con una cruz y el identificador
+                Pen destino = new Pen(color, 1.5f);
+                g.DrawEllipse(destino, xf - 6, yf - 6, 12, 12);
+                g.DrawLine(destino, xf - 10, yf, xf + 10, yf);
+                g.DrawLine(destino, xf, yf - 10, xf, yf + 10);
+
+                SolidBrush pincel = new SolidBrush(color);
+                // La etiqueta del destino se mueve si está cerca del borde, para que no se corte
+                float etiquetaX = xf + 8;
+                float etiquetaY = yf + 6;
+                if (xf > TAMANO - 40)
+                {
+                    etiquetaX = xf - 24;
+                }
+                if (yf > TAMANO - 26)
+                {
+                    etiquetaY = yf - 22;
+                }
+                g.DrawString(vuelo.GetId(), fuentePequena, pincel, etiquetaX, etiquetaY);
+
+                // Origen: un punto
+                g.FillEllipse(pincel, x0 - 2.5f, y0 - 2.5f, 5, 5);
+
+                recorrido.Dispose();
+                pendiente.Dispose();
+                destino.Dispose();
+                pincel.Dispose();
+            }
+        }
+
+        // Estela: puntos que se van apagando con las últimas posiciones de cada avión
+        private void DibujarEstelas(Graphics g)
+        {
+            int paso = 0;
+
+            // El Stack se recorre empezando por la posición más reciente
+            foreach (List<Position> posiciones in historialposiciones)
+            {
+                if (paso >= 25)
+                {
+                    break;
+                }
+
+                int alfa = 150 - paso * 6;
+
+                for (int i = 0; i < posiciones.Count && i < listaAviones.GetListSize(); i++)
+                {
+                    Color color = ColorDeVuelo(listaAviones.GetFlightPlan(i));
+                    SolidBrush pincel = new SolidBrush(Color.FromArgb(alfa, color));
+                    float x = (float)posiciones[i].GetX();
+                    float y = (float)posiciones[i].GetY();
+                    g.FillEllipse(pincel, x - 2f, y - 2f, 4, 4);
+                    pincel.Dispose();
+                }
+
+                paso++;
+            }
+        }
+
+        // Círculo de seguridad de cada avión: verde si todo va bien, rojo si está en conflicto
+        private void DibujarCirculos(Graphics g)
+        {
+            float radio = distanciaSeguridad / 2f;
+
+            if (radio <= 0)
+            {
+                return;
+            }
+
+            for (int i = 0; i < listaAviones.GetListSize(); i++)
+            {
+                float x = (float)listaAviones.GetFlightPlan(i).GetCurrentPosition().GetX();
+                float y = (float)listaAviones.GetFlightPlan(i).GetCurrentPosition().GetY();
+
+                SolidBrush relleno;
+                Pen borde;
+
+                if (listaAviones.VueloEnConflicto(i, distanciaSeguridad) == true)
+                {
+                    relleno = new SolidBrush(Color.FromArgb(70, 255, 50, 50));
+                    borde = new Pen(Color.FromArgb(235, 255, 70, 70), 2f);
+                }
+                else
+                {
+                    relleno = new SolidBrush(Color.FromArgb(22, 60, 220, 140));
+                    borde = new Pen(Color.FromArgb(120, 60, 220, 140), 1f);
+                }
+
+                g.FillEllipse(relleno, x - radio, y - radio, radio * 2, radio * 2);
+                g.DrawEllipse(borde, x - radio, y - radio, radio * 2, radio * 2);
+
+                relleno.Dispose();
+                borde.Dispose();
+            }
+        }
+
+        // Dibuja cada avión como una silueta girada hacia su destino, con su etiqueta
+        private void DibujarAviones(Graphics g)
+        {
+            for (int i = 0; i < listaAviones.GetListSize(); i++)
+            {
+                FlightPlan vuelo = listaAviones.GetFlightPlan(i);
+                Color color = ColorDeVuelo(vuelo);
+                bool llegado = vuelo.HasArrived();
+
+                float px = (float)vuelo.GetCurrentPosition().GetX();
+                float py = (float)vuelo.GetCurrentPosition().GetY();
+
+                // Ángulo de la trayectoria (del origen al destino)
+                double dx = vuelo.GetFinalPosition().GetX() - vuelo.GetInitialPosition().GetX();
+                double dy = vuelo.GetFinalPosition().GetY() - vuelo.GetInitialPosition().GetY();
+                double angulo = Math.Atan2(dy, dx);
+
+                // Si ha llegado, el avión se apaga (gris) y no tiene brillo
+                bool brillo = true;
+                if (llegado == true)
+                {
+                    color = Color.FromArgb(140, 150, 165);
+                    brillo = false;
+                }
+
+                TemaVisual.DibujarAvion(g, px, py, angulo, color, 1f, brillo);
+
+                // Etiqueta: identificador y velocidad (o "LLEGADO")
+                SolidBrush texto = new SolidBrush(Color.White);
+                SolidBrush textoSuave = new SolidBrush(Color.FromArgb(200, color));
+                // La etiqueta va a la derecha del avión, o a la izquierda / debajo si está cerca del borde
+                float etiquetaX = px + 14;
+                float etiquetaY = py - 22;
+                if (px > TAMANO - 70)
+                {
+                    etiquetaX = px - 62;
+                }
+                if (py < 30)
+                {
+                    etiquetaY = py + 8;
+                }
+
+                g.DrawString(vuelo.GetId(), fuenteId, texto, etiquetaX, etiquetaY);
+                if (llegado == true)
+                {
+                    g.DrawString("LLEGADO", fuentePequena, textoSuave, etiquetaX, etiquetaY + 13);
+                }
+                else
+                {
+                    g.DrawString("v " + vuelo.GetVelocidad().ToString("F0"), fuentePequena, textoSuave, etiquetaX, etiquetaY + 13);
+                }
+
+                texto.Dispose();
+                textoSuave.Dispose();
+            }
+        }
+
+        // Marco rojo parpadeante alrededor del radar cuando hay conflicto
+        private void DibujarMarcoAlarma(Graphics g)
+        {
+            if (alarmaActiva == true && parpadeo == true)
+            {
+                Pen marco = new Pen(Color.FromArgb(220, 255, 50, 50), 4f);
+                g.DrawRectangle(marco, 2, 2, TAMANO - 5, TAMANO - 5);
+                marco.Dispose();
+            }
+        }
+
+        // Barra de información debajo del radar: leyenda de compañías, parámetros y estado
+        private void DibujarBarra(Graphics g)
+        {
+            SolidBrush texto = new SolidBrush(Color.FromArgb(190, 205, 225));
+
+            // Línea de separación con el radar
+            Pen separacion = new Pen(Color.FromArgb(120, 60, 120, 190), 1f);
+            g.DrawLine(separacion, 0, TAMANO, TAMANO, TAMANO);
+            separacion.Dispose();
+
+            // Fila 1: leyenda de compañías (cuadro de color + nombre)
+            float x = 8;
+            for (int k = 0; k < companias.Count; k++)
+            {
+                SolidBrush cuadro = new SolidBrush(coloresCompania[k % coloresCompania.Length]);
+                g.FillRectangle(cuadro, x, TAMANO + 10, 10, 10);
+                g.DrawString(companias[k], fuentePequena, texto, x + 14, TAMANO + 7);
+                x = x + 14 + g.MeasureString(companias[k], fuentePequena).Width + 14;
+                cuadro.Dispose();
+            }
+
+            // Fila 2 a la izquierda: parámetros y pasos
+            g.DrawString("CICLO " + tiempoCiclo + "  ·  D.SEG " + distanciaSeguridad + "  ·  PASOS " + numPasos,
+                fuentePequena, texto, 8, TAMANO + 23);
+
+            // Fila 2 a la derecha: estado de la simulación
+            StringFormat derecha = new StringFormat();
+            derecha.Alignment = StringAlignment.Far;
+            RectangleF zonaEstado = new RectangleF(0, TAMANO + 21, TAMANO - 8, 16);
+
+            if (alarmaActiva == true)
+            {
+                Color colorAlerta = Color.FromArgb(255, 80, 80);
+                if (parpadeo == false)
+                {
+                    colorAlerta = Color.FromArgb(150, 60, 60);
+                }
+                SolidBrush rojo = new SolidBrush(colorAlerta);
+                g.DrawString("¡CONFLICTO!", fuenteId, rojo, zonaEstado, derecha);
+                rojo.Dispose();
+            }
+            else if (listaAviones.TodosHanLlegado() == true)
+            {
+                SolidBrush verde = new SolidBrush(Color.FromArgb(60, 220, 140));
+                g.DrawString("SIMULACIÓN COMPLETADA", fuenteId, verde, zonaEstado, derecha);
+                verde.Dispose();
+            }
+            else
+            {
+                SolidBrush verde = new SolidBrush(Color.FromArgb(60, 220, 140));
+                g.DrawString("SIN CONFLICTOS", fuenteId, verde, zonaEstado, derecha);
+                verde.Dispose();
+            }
+
+            texto.Dispose();
+            derecha.Dispose();
+        }
+
+        // Tarjeta con los datos del avión sobre el que está el ratón
+        private void DibujarTarjeta(Graphics g)
+        {
+            if (avionBajoCursor < 0 || avionBajoCursor >= listaAviones.GetListSize())
+            {
+                return;
+            }
+
+            FlightPlan vuelo = listaAviones.GetFlightPlan(avionBajoCursor);
+            Color color = ColorDeVuelo(vuelo);
+
+            string[] lineas = new string[]
+            {
+                vuelo.GetId() + "  ·  " + vuelo.GetCompany(),
+                "Velocidad: " + vuelo.GetVelocidad().ToString("F1"),
+                "Posición: (" + vuelo.GetCurrentPosition().GetX().ToString("F0") + ", " + vuelo.GetCurrentPosition().GetY().ToString("F0") + ")",
+                "Destino: (" + vuelo.GetFinalPosition().GetX().ToString("F0") + ", " + vuelo.GetFinalPosition().GetY().ToString("F0") + ")"
+            };
+
+            float ancho = 170;
+            float alto = 62;
+            float x = (float)vuelo.GetCurrentPosition().GetX() + 20;
+            float y = (float)vuelo.GetCurrentPosition().GetY() - 30;
+
+            // Que la tarjeta no se salga del radar
+            if (x + ancho > TAMANO)
+            {
+                x = (float)vuelo.GetCurrentPosition().GetX() - 20 - ancho;
+            }
+            if (y < 4)
+            {
+                y = 4;
+            }
+            if (y + alto > TAMANO)
+            {
+                y = TAMANO - alto - 4;
+            }
+
+            SolidBrush fondo = new SolidBrush(Color.FromArgb(225, 12, 25, 42));
+            Pen borde = new Pen(color, 1.5f);
+            g.FillRectangle(fondo, x, y, ancho, alto);
+            g.DrawRectangle(borde, x, y, ancho, alto);
+
+            SolidBrush texto = new SolidBrush(Color.White);
+            for (int k = 0; k < lineas.Length; k++)
+            {
+                if (k == 0)
+                {
+                    g.DrawString(lineas[k], fuenteId, texto, x + 6, y + 4);
+                }
+                else
+                {
+                    g.DrawString(lineas[k], fuentePequena, texto, x + 6, y + 4 + 14 * k + 2);
+                }
+            }
+
+            fondo.Dispose();
+            borde.Dispose();
+            texto.Dispose();
+        }
+
+        // Devuelve el color del vuelo según su compañía
+        private Color ColorDeVuelo(FlightPlan vuelo)
+        {
+            int posicion = companias.IndexOf(vuelo.GetCompany());
+
+            if (posicion < 0)
+            {
+                posicion = 0;
+            }
+
+            return coloresCompania[posicion % coloresCompania.Length];
+        }
+
+        // ============================================================
+        //   RATÓN SOBRE EL RADAR
+        // ============================================================
+
+        // Devuelve la posición en la lista del avión que está cerca del punto (x, y), o -1 si no hay ninguno
+        private int AvionEnPunto(int x, int y)
+        {
+            int encontrado = -1;
+            double mejor = 16; // distancia máxima (en píxeles) para considerar que se está sobre el avión
+
+            for (int i = 0; i < listaAviones.GetListSize(); i++)
+            {
+                Position p = listaAviones.GetFlightPlan(i).GetCurrentPosition();
+                double dx = p.GetX() - x;
+                double dy = p.GetY() - y;
+                double distancia = Math.Sqrt(dx * dx + dy * dy);
+
+                if (distancia < mejor)
+                {
+                    mejor = distancia;
+                    encontrado = i;
+                }
+            }
+
+            return encontrado;
+        }
+
+        // Al mover el ratón: se marca el avión de debajo y el cursor pasa a ser una mano
+        private void Panel_MouseMove(object sender, MouseEventArgs e)
+        {
+            avionBajoCursor = AvionEnPunto(e.X, e.Y);
+
+            if (avionBajoCursor >= 0)
+            {
+                Panel.Cursor = Cursors.Hand;
+            }
+            else
+            {
+                Panel.Cursor = Cursors.Default;
+            }
+        }
+
+        private void Panel_MouseLeave(object sender, EventArgs e)
+        {
+            avionBajoCursor = -1;
+        }
+
+        // Al hacer clic en un avión, se abre un formulario con la información del vuelo
+        private void Panel_MouseClick(object sender, MouseEventArgs e)
+        {
+            int i = AvionEnPunto(e.X, e.Y);
+
+            if (i >= 0)
+            {
+                InfoAvion form = new InfoAvion(listaAviones.GetFlightPlan(i));
+                form.ShowDialog();
+            }
+        }
+
+        // ============================================================
+        //   ALARMA
+        // ============================================================
+
+        // Comprueba si hay conflicto y actualiza la alarma.
+        // Parámetro: sonido = true si debe sonar un aviso cuando aparece un conflicto nuevo.
+        private void ActualizarAlarma(bool sonido)
+        {
+            bool conflicto = listaAviones.HayConflicto(distanciaSeguridad);
+
+            if (conflicto == true && alarmaActiva == false && sonido == true)
+            {
+                SystemSounds.Exclamation.Play();
+            }
+
+            alarmaActiva = conflicto;
+            labelAlarma.Visible = conflicto;
+
+            if (conflicto == true)
+            {
+                labelAlarma.Text = "¡ALERTA! Vuelos En Conflicto";
+            }
+            else
+            {
+                labelAlarma.BackColor = Color.FromArgb(11, 20, 33);
+            }
+        }
+
+        // ============================================================
+        //   BOTONES
+        // ============================================================
+
+        // Mueve los aviones un paso y comprueba si hay conflicto (si lo hay, salta la alarma)
+        private void Mover_Click(object sender, EventArgs e)
+        {
+            // Si todos han llegado no hay nada que mover: se para el movimiento automático
+            if (listaAviones.TodosHanLlegado() == true)
             {
                 timer1.Stop();
                 AutoMov.Text = "Movimiento Automatico";
@@ -94,27 +669,15 @@ namespace Interfaz
 
             historialposiciones.Push(listaAviones.GuardarPosiciones());
             listaAviones.Mover(tiempoCiclo);
-            Panel.Refresh();
+            numPasos++;
 
-            historialposiciones.Push(listaAviones.GuardarPosiciones());
-            listaAviones.Mover(tiempoCiclo);
-            Panel.Refresh();
+            ActualizarAlarma(true);
 
-            for (int i = 0; i<listaAviones.GetListSize(); i++)
+            // Cuando el último avión llega, se para el movimiento automático
+            if (listaAviones.TodosHanLlegado() == true)
             {
-                listaPictureBoxes[i].Location = new Point(
-                    Convert.ToInt32(listaAviones.GetFlightPlan(i).GetCurrentPosition().GetX()) - 10,
-                    Convert.ToInt32(listaAviones.GetFlightPlan(i).GetCurrentPosition().GetY()) - 10);
-            }
-
-            if (listaAviones.HayConflicto(distanciaSeguridad) == true)
-            {
-                labelAlarma.Text = ("¡ALERTA! Vuelos En Conflicto");
-                labelAlarma.Visible = true;
-            }
-            else
-            {
-                labelAlarma.Visible = false;
+                timer1.Stop();
+                AutoMov.Text = "Movimiento Automatico";
             }
         }
 
@@ -168,17 +731,24 @@ namespace Interfaz
                         if (id == listaAviones.GetFlightPlan(i).GetId())
                         {
                             listaAviones.GetFlightPlan(i).SetVelocidad(nuevaVel);
-                            listaAviones.RestartList();
-                            historialposiciones.Clear();
-                            MessageBox.Show("Velocidad del vuelo cambiada");
                             encontrado = true;
                         }
                     }
-                    if (encontrado == false)
+                    if (encontrado == true)
+                    {
+                        // Al cambiar una velocidad se reinicia la simulación desde el principio
+                        timer1.Stop();
+                        AutoMov.Text = "Movimiento Automatico";
+                        listaAviones.RestartList();
+                        historialposiciones.Clear();
+                        numPasos = 0;
+                        ActualizarAlarma(false);
+                        MessageBox.Show("Velocidad del vuelo cambiada");
+                    }
+                    else
                     {
                         MessageBox.Show("No existe ningún vuelo con esa ID");
                     }
-
                 }
                 else
                 {
@@ -191,69 +761,23 @@ namespace Interfaz
             }
         }
 
-        private void SimulacionVuelos_Load(object sender, EventArgs e)
-        {
-            Panel.Dock = DockStyle.None;
-            Panel.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-            Panel.Size = new Size(500, 500);
-            Panel.MinimumSize = new Size(500, 500);
-            Panel.MaximumSize = new Size(500, 500);
-
-            // primer PictureBox
-
-            for (int i = 0; i < listaAviones.GetListSize(); i++)
-            {
-                PictureBox avion = new PictureBox();
-
-                avion.Size = new Size(20, 20);
-                avion.SizeMode = PictureBoxSizeMode.StretchImage;
-                avion.Image = new Bitmap("Avion.gif");
-
-                avion.Location = new Point(
-                    Convert.ToInt32(listaAviones.GetFlightPlan(i).GetCurrentPosition().GetX()) - 10,
-                    Convert.ToInt32(listaAviones.GetFlightPlan(i).GetCurrentPosition().GetY()) - 10);
-
-                avion.Tag = listaAviones.GetFlightPlan(i); 
-                avion.Click += new System.EventHandler(this.evento);
-                listaPictureBoxes.Add(avion);
-                Panel.Controls.Add(avion);
-            }
-        }
-
-        private void evento(object sender, EventArgs e)
-        {
-            // Al hacer clic en un avión, se abre un formulario con la información del vuelo
-            PictureBox p = (PictureBox)sender;
-            FlightPlan avionEscogido = (FlightPlan)p.Tag;
-
-            InfoAvion form = new InfoAvion(avionEscogido);
-            form.ShowDialog();
-        }
-
         private void deshacerBtn_Click(object sender, EventArgs e)
         {
             // Deshacemos el último movimiento de los aviones, si no hay movimientos para deshacer, mostramos un mensaje de error
             timer1.Stop();
-            AutoMov.Text= "Movimiento Automatico";
-            if (listaAviones.DeshacerPaso()==true)
-            {
-                Panel.Refresh();
+            AutoMov.Text = "Movimiento Automatico";
 
-                for (int i = 0; i < listaAviones.GetListSize(); i++)
+            if (listaAviones.DeshacerPaso() == true)
+            {
+                // Quitamos también la última posición guardada para la estela
+                if (historialposiciones.Count > 0)
                 {
-                    listaPictureBoxes[i].Location = new Point(
-                        Convert.ToInt32(listaAviones.GetFlightPlan(i).GetCurrentPosition().GetX()) - 10,
-                        Convert.ToInt32(listaAviones.GetFlightPlan(i).GetCurrentPosition().GetY()) - 10);
+                    historialposiciones.Pop();
                 }
-                if (listaAviones.HayConflicto(distanciaSeguridad) == true) //volvemos a comprobar si hay conflicto despues de deshacer el paso
-                {
-                    labelAlarma.Text = ("¡ALERTA! Vuelos En Conflicto");
-                    labelAlarma.Visible = true;
-                }
-                else
-                {
-                    labelAlarma.Visible = false;
-                }
+                numPasos--;
+
+                // volvemos a comprobar si hay conflicto despues de deshacer el paso
+                ActualizarAlarma(false);
             }
             else
             {
@@ -318,36 +842,7 @@ namespace Interfaz
             }
         }
 
-        private void buttonCerrar_Click(object sender, EventArgs e)
-
-        { 
-            timer1.Stop();
-            Close();
-        }
-
-        private void reiniciarBtn_Click(object sender, EventArgs e)
-        {
-            // Reiniciamos la simulación, los aviones vuelven a su posición inicial y se borra el historial de movimientos
-            timer1.Stop();
-            AutoMov.Text = "Movimiento Automatico";
-
-            listaAviones.RestartList();
-
-            historialposiciones.Clear();
-
-            for (int i = 0; i < listaAviones.GetListSize(); i++)
-            {
-                listaPictureBoxes[i].Location = new Point(
-                    Convert.ToInt32(listaAviones.GetFlightPlan(i).GetCurrentPosition().GetX()) - 10,
-                    Convert.ToInt32(listaAviones.GetFlightPlan(i).GetCurrentPosition().GetY()) - 10);
-            }
-
-            Panel.Refresh();
-            labelAlarma.Visible = false;
-
-            MessageBox.Show("Todos los vuelos han vuelto a su posición inicial.");
-        }
-
+        // Resuelve el conflicto futuro cambiando velocidades y reinicia la simulación con las nuevas velocidades
         private void corregirVelBtn_Click(object sender, EventArgs e)
         {
             timer1.Stop();
@@ -360,35 +855,42 @@ namespace Interfaz
             }
 
             // El método devuelve false cuando consigue resolver el conflicto.
-            bool sigueHabiendoConflicto =
-                listaAviones.ResolverConflictosLista(distanciaSeguridad);
+            bool sigueHabiendoConflicto = listaAviones.ResolverConflictosLista(distanciaSeguridad);
 
-            if (sigueHabiendoConflicto)
+            if (sigueHabiendoConflicto == true)
             {
-                MessageBox.Show(
-                    "No se ha podido resolver el conflicto cambiando la velocidad.");
+                MessageBox.Show("No se ha podido resolver el conflicto cambiando la velocidad.");
                 return;
             }
 
-            // Aplicamos las nuevas velocidades desde las posiciones iniciales.
+            // Aplicamos las nuevas velocidades desde las posiciones iniciales
             listaAviones.RestartList();
             historialposiciones.Clear();
-
-            for (int i = 0; i < listaAviones.GetListSize(); i++)
-            {
-                listaPictureBoxes[i].Location = new Point(
-                    Convert.ToInt32(
-                        listaAviones.GetFlightPlan(i).GetCurrentPosition().GetX()) - 10,
-                    Convert.ToInt32(
-                        listaAviones.GetFlightPlan(i).GetCurrentPosition().GetY()) - 10);
-            }
-
-            Panel.Refresh();
-            labelAlarma.Visible = false;
+            numPasos = 0;
+            ActualizarAlarma(false);
 
             MessageBox.Show("Conflicto resuelto. La simulación se ha reiniciado.");
         }
 
+        private void buttonCerrar_Click(object sender, EventArgs e)
+        {
+            timer1.Stop();
+            Close();
+        }
+
+        private void reiniciarBtn_Click(object sender, EventArgs e)
+        {
+            // Reiniciamos la simulación, los aviones vuelven a su posición inicial y se borra el historial de movimientos
+            timer1.Stop();
+            AutoMov.Text = "Movimiento Automatico";
+
+            listaAviones.RestartList();
+            historialposiciones.Clear();
+            numPasos = 0;
+
+            ActualizarAlarma(false);
+
+            MessageBox.Show("Todos los vuelos han vuelto a su posición inicial.");
+        }
     }
-    
 }
