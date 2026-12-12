@@ -32,6 +32,13 @@ namespace Interfaz
         int avionBajoCursor = -1;            // posición en la lista del avión sobre el que está el ratón (-1 = ninguno)
         List<string> companias = new List<string>();   // companías distintas (cada una tiene su color)
 
+        // ---------- Extras ----------
+        Panel panelGrafica;                  // gráfica de la distancia mínima entre aviones
+        ListBox listaRegistro;               // registro de eventos de la simulación
+        Button botonSaltar;                  // botón "Saltar al conflicto"
+        List<double> historialDistancia = new List<double>();   // distancia mínima entre aviones en cada paso
+        List<string> llegadosAvisados = new List<string>();     // vuelos cuya llegada ya está en el registro
+
         Color[] coloresCompania = new Color[]
         {
             Color.FromArgb(0, 200, 255),     // cian
@@ -107,6 +114,10 @@ namespace Interfaz
             Panel.MouseLeave += new EventHandler(Panel_MouseLeave);
             this.FormClosed += new FormClosedEventHandler(SimulacionVuelos_FormClosed);
 
+            CrearExtras();
+            historialDistancia.Add(DistanciaMinimaActual());
+            AnadirRegistro("Simulación lista. " + listaAviones.GetListSize() + " vuelos.");
+
             ActualizarAlarma(false);
 
             // Timer del radar: cada 50 ms gira el barrido y se redibuja
@@ -154,6 +165,257 @@ namespace Interfaz
         }
 
         // ============================================================
+        //   EXTRAS: botón saltar, gráfica y registro de eventos
+        // ============================================================
+
+        // Crea (con código) el botón "Saltar al conflicto", la gráfica y el registro.
+        // Se colocan a la derecha del radar, así no se pisan con los demás controles.
+        private void CrearExtras()
+        {
+            // El formulario se agranda si hace falta para que quepa todo
+            int ancho = 340;
+            int izquierda = Panel.Right + 12;
+            if (this.ClientSize.Width < izquierda + ancho + 12)
+            {
+                this.ClientSize = new Size(izquierda + ancho + 12, this.ClientSize.Height);
+            }
+            if (this.ClientSize.Height < Panel.Bottom + 12)
+            {
+                this.ClientSize = new Size(this.ClientSize.Width, Panel.Bottom + 12);
+            }
+
+            // Botón: se coloca a la izquierda de "Corregir el conflicto", con su mismo tamaño
+            botonSaltar = new Button();
+            botonSaltar.Text = "Saltar al conflicto";
+            botonSaltar.Size = corregirVelBtn.Size;
+            botonSaltar.Location = new Point(corregirVelBtn.Left - corregirVelBtn.Width - 10, corregirVelBtn.Top);
+            botonSaltar.Click += new EventHandler(botonSaltar_Click);
+            this.Controls.Add(botonSaltar);
+            TemaVisual.EstilizarBoton(botonSaltar);
+
+            // Gráfica (arriba a la derecha del radar)
+            panelGrafica = new Panel();
+            panelGrafica.Location = new Point(izquierda, Panel.Top);
+            panelGrafica.Size = new Size(ancho, 200);
+            panelGrafica.BackColor = Color.FromArgb(8, 18, 30);
+            panelGrafica.Paint += new PaintEventHandler(panelGrafica_Paint);
+            this.Controls.Add(panelGrafica);
+
+            // Registro de eventos (debajo de la gráfica)
+            listaRegistro = new ListBox();
+            listaRegistro.Location = new Point(izquierda, Panel.Top + 210);
+            listaRegistro.Size = new Size(ancho, ALTO - 210);
+            listaRegistro.BackColor = Color.FromArgb(8, 18, 30);
+            listaRegistro.ForeColor = Color.FromArgb(190, 205, 225);
+            listaRegistro.Font = new Font("Consolas", 9);
+            listaRegistro.BorderStyle = BorderStyle.FixedSingle;
+            listaRegistro.IntegralHeight = false;
+            this.Controls.Add(listaRegistro);
+        }
+
+        // Añade una línea al registro y baja hasta la última
+        private void AnadirRegistro(string texto)
+        {
+            if (listaRegistro == null)
+            {
+                return;
+            }
+            listaRegistro.Items.Add("[" + numPasos.ToString("D3") + "] " + texto);
+            listaRegistro.TopIndex = listaRegistro.Items.Count - 1;
+        }
+
+        // Distancia más pequeña que hay ahora mismo entre dos aviones cualesquiera
+        private double DistanciaMinimaActual()
+        {
+            double minima = 0;
+            bool primera = true;
+
+            for (int i = 0; i < listaAviones.GetListSize(); i++)
+            {
+                for (int j = i + 1; j < listaAviones.GetListSize(); j++)
+                {
+                    double d = listaAviones.GetFlightPlan(i).Distancia(listaAviones.GetFlightPlan(j));
+                    if (primera == true || d < minima)
+                    {
+                        minima = d;
+                        primera = false;
+                    }
+                }
+            }
+            return minima;
+        }
+
+        // Anota los vuelos que acaban de llegar a su destino
+        private void RevisarLlegadas()
+        {
+            for (int i = 0; i < listaAviones.GetListSize(); i++)
+            {
+                FlightPlan vuelo = listaAviones.GetFlightPlan(i);
+                if (vuelo.HasArrived() == true && llegadosAvisados.Contains(vuelo.GetId()) == false)
+                {
+                    llegadosAvisados.Add(vuelo.GetId());
+                    AnadirRegistro("Vuelo " + vuelo.GetId() + " ha llegado a su destino");
+                }
+            }
+        }
+
+        // Describe el primer par de aviones en conflicto, por ejemplo "IB123 y VY456 (dist 31.2)"
+        private string TextoConflicto()
+        {
+            for (int i = 0; i < listaAviones.GetListSize(); i++)
+            {
+                for (int j = i + 1; j < listaAviones.GetListSize(); j++)
+                {
+                    FlightPlan a = listaAviones.GetFlightPlan(i);
+                    FlightPlan b = listaAviones.GetFlightPlan(j);
+                    if (a.Conflicto(b, distanciaSeguridad) == true)
+                    {
+                        return a.GetId() + " y " + b.GetId() + " (dist " + a.Distancia(b).ToString("F1") + ")";
+                    }
+                }
+            }
+            return "";
+        }
+
+        // Vuelve a empezar el registro y la gráfica (se usa al reiniciar la simulación)
+        private void ReiniciarExtras(string motivo)
+        {
+            historialDistancia.Clear();
+            historialDistancia.Add(DistanciaMinimaActual());
+            llegadosAvisados.Clear();
+            if (listaRegistro != null)
+            {
+                listaRegistro.Items.Clear();
+            }
+            AnadirRegistro(motivo);
+            if (panelGrafica != null)
+            {
+                panelGrafica.Invalidate();
+            }
+        }
+
+        // Dibuja la gráfica: distancia mínima entre aviones en cada paso y la línea de la distancia de seguridad
+        private void panelGrafica_Paint(object sender, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.AntiAlias;
+
+            int ancho = panelGrafica.Width;
+            int alto = panelGrafica.Height;
+            int margenIzq = 34;
+            int margenSup = 26;
+            int margenInf = 18;
+            int margenDer = 10;
+            int areaAncho = ancho - margenIzq - margenDer;
+            int areaAlto = alto - margenSup - margenInf;
+
+            SolidBrush texto = new SolidBrush(Color.FromArgb(190, 205, 225));
+            g.DrawString("DISTANCIA MÍNIMA ENTRE AVIONES", fuentePequena, texto, 8, 6);
+
+            // Valor máximo del eje vertical
+            double maximo = distanciaSeguridad * 1.5;
+            for (int k = 0; k < historialDistancia.Count; k++)
+            {
+                if (historialDistancia[k] > maximo)
+                {
+                    maximo = historialDistancia[k];
+                }
+            }
+            if (maximo <= 0)
+            {
+                maximo = 1;
+            }
+
+            // Marco de la gráfica
+            Pen marco = new Pen(Color.FromArgb(70, 120, 170, 220));
+            g.DrawRectangle(marco, margenIzq, margenSup, areaAncho, areaAlto);
+
+            // Zona de peligro (por debajo de la distancia de seguridad)
+            float ySeg = margenSup + areaAlto - (float)(distanciaSeguridad / maximo * areaAlto);
+            SolidBrush zonaPeligro = new SolidBrush(Color.FromArgb(40, 255, 60, 60));
+            g.FillRectangle(zonaPeligro, margenIzq, ySeg, areaAncho, margenSup + areaAlto - ySeg);
+
+            // Línea de la distancia de seguridad
+            Pen lineaSeg = new Pen(Color.FromArgb(220, 255, 90, 90), 1f);
+            lineaSeg.DashStyle = DashStyle.Dash;
+            g.DrawLine(lineaSeg, margenIzq, ySeg, margenIzq + areaAncho, ySeg);
+            g.DrawString(distanciaSeguridad.ToString("F0"), fuenteCuadricula, texto, 2, ySeg - 6);
+            g.DrawString(maximo.ToString("F0"), fuenteCuadricula, texto, 2, margenSup - 6);
+            g.DrawString("0", fuenteCuadricula, texto, 18, margenSup + areaAlto - 6);
+            g.DrawString("pasos", fuenteCuadricula, texto, margenIzq + areaAncho - 30, alto - 14);
+
+            // Línea de la distancia: el eje horizontal son los pasos
+            if (historialDistancia.Count >= 2)
+            {
+                int pasosEje = historialDistancia.Count - 1;
+                if (pasosEje < 20)
+                {
+                    pasosEje = 20;
+                }
+
+                Pen linea = new Pen(Color.FromArgb(0, 200, 255), 2f);
+                for (int k = 1; k < historialDistancia.Count; k++)
+                {
+                    float x1 = margenIzq + (float)(k - 1) / pasosEje * areaAncho;
+                    float x2 = margenIzq + (float)k / pasosEje * areaAncho;
+                    float y1 = margenSup + areaAlto - (float)(historialDistancia[k - 1] / maximo * areaAlto);
+                    float y2 = margenSup + areaAlto - (float)(historialDistancia[k] / maximo * areaAlto);
+                    g.DrawLine(linea, x1, y1, x2, y2);
+                }
+
+                // Punto del paso actual
+                int ultimo = historialDistancia.Count - 1;
+                float xu = margenIzq + (float)ultimo / pasosEje * areaAncho;
+                float yu = margenSup + areaAlto - (float)(historialDistancia[ultimo] / maximo * areaAlto);
+                SolidBrush punto = new SolidBrush(Color.White);
+                g.FillEllipse(punto, xu - 3, yu - 3, 6, 6);
+                punto.Dispose();
+                linea.Dispose();
+            }
+
+            texto.Dispose();
+            marco.Dispose();
+            zonaPeligro.Dispose();
+            lineaSeg.Dispose();
+        }
+
+        // Avanza la simulación paso a paso hasta que dos aviones entran en conflicto
+        private void botonSaltar_Click(object sender, EventArgs e)
+        {
+            timer1.Stop();
+            AutoMov.Text = "Movimiento Automatico";
+
+            if (alarmaActiva == true)
+            {
+                MessageBox.Show("Ya estás en un conflicto.");
+                return;
+            }
+            if (listaAviones.HayConflictoFuturo(distanciaSeguridad) == false)
+            {
+                MessageBox.Show("No hay ningún conflicto futuro al que saltar.");
+                return;
+            }
+
+            // Máximo de pasos, por seguridad, para no quedarnos en un bucle infinito
+            int intentos = 0;
+            while (alarmaActiva == false && listaAviones.TodosHanLlegado() == false && intentos < 10000)
+            {
+                PasoSimulacion(false);
+                intentos++;
+            }
+
+            if (alarmaActiva == false)
+            {
+                MessageBox.Show("Los aviones no llegan a estar a menos de la distancia de seguridad en ningún paso.");
+            }
+            else
+            {
+                SystemSounds.Exclamation.Play();
+            }
+        }
+
+        // ============================================================
         //   DIBUJO DEL RADAR
         // ============================================================
 
@@ -177,6 +439,7 @@ namespace Interfaz
             DibujarRutas(g);
             DibujarEstelas(g);
             DibujarCirculos(g);
+            DibujarConflictos(g);
             DibujarAviones(g);
             DibujarMarcoAlarma(g);
             DibujarTarjeta(g);
@@ -362,6 +625,56 @@ namespace Interfaz
 
                 relleno.Dispose();
                 borde.Dispose();
+            }
+        }
+
+        // Marca de conflicto: línea discontinua entre los dos aviones, una cruz en el punto medio y la distancia
+        private void DibujarConflictos(Graphics g)
+        {
+            for (int i = 0; i < listaAviones.GetListSize(); i++)
+            {
+                for (int j = i + 1; j < listaAviones.GetListSize(); j++)
+                {
+                    FlightPlan a = listaAviones.GetFlightPlan(i);
+                    FlightPlan b = listaAviones.GetFlightPlan(j);
+
+                    if (a.Conflicto(b, distanciaSeguridad) == true)
+                    {
+                        float xa = (float)a.GetCurrentPosition().GetX();
+                        float ya = (float)a.GetCurrentPosition().GetY();
+                        float xb = (float)b.GetCurrentPosition().GetX();
+                        float yb = (float)b.GetCurrentPosition().GetY();
+                        float xm = (xa + xb) / 2f;
+                        float ym = (ya + yb) / 2f;
+
+                        Pen linea = new Pen(Color.FromArgb(230, 255, 70, 70), 1.5f);
+                        linea.DashStyle = DashStyle.Dash;
+                        g.DrawLine(linea, xa, ya, xb, yb);
+
+                        Pen cruz = new Pen(Color.FromArgb(255, 255, 255, 255), 2.5f);
+                        g.DrawLine(cruz, xm - 7, ym - 7, xm + 7, ym + 7);
+                        g.DrawLine(cruz, xm - 7, ym + 7, xm + 7, ym - 7);
+
+                        // Texto con la distancia; se pone a la derecha de la cruz, o a la izquierda si no cabe
+                        string texto = a.Distancia(b).ToString("F1");
+                        float xt = xm + 10;
+                        if (xt > TAMANO - 50)
+                        {
+                            xt = xm - 50;
+                        }
+                        float yt = ym - 18;
+                        if (yt < 2)
+                        {
+                            yt = ym + 6;
+                        }
+                        SolidBrush pincel = new SolidBrush(Color.FromArgb(255, 120, 120));
+                        g.DrawString(texto, fuenteId, pincel, xt, yt);
+
+                        pincel.Dispose();
+                        linea.Dispose();
+                        cruz.Dispose();
+                    }
+                }
             }
         }
 
@@ -634,9 +947,17 @@ namespace Interfaz
         {
             bool conflicto = listaAviones.HayConflicto(distanciaSeguridad);
 
-            if (conflicto == true && alarmaActiva == false && sonido == true)
+            if (conflicto == true && alarmaActiva == false)
             {
-                SystemSounds.Exclamation.Play();
+                if (sonido == true)
+                {
+                    SystemSounds.Exclamation.Play();
+                }
+                AnadirRegistro("¡CONFLICTO! " + TextoConflicto());
+            }
+            if (conflicto == false && alarmaActiva == true)
+            {
+                AnadirRegistro("Conflicto terminado");
             }
 
             alarmaActiva = conflicto;
@@ -667,11 +988,7 @@ namespace Interfaz
                 return;
             }
 
-            historialposiciones.Push(listaAviones.GuardarPosiciones());
-            listaAviones.Mover(tiempoCiclo);
-            numPasos++;
-
-            ActualizarAlarma(true);
+            PasoSimulacion(true);
 
             // Cuando el último avión llega, se para el movimiento automático
             if (listaAviones.TodosHanLlegado() == true)
@@ -679,6 +996,20 @@ namespace Interfaz
                 timer1.Stop();
                 AutoMov.Text = "Movimiento Automatico";
             }
+        }
+
+        // Un paso de simulación: guarda el historial, mueve, actualiza alarma, gráfica y registro
+        private void PasoSimulacion(bool sonido)
+        {
+            historialposiciones.Push(listaAviones.GuardarPosiciones());
+            listaAviones.Mover(tiempoCiclo);
+            numPasos++;
+
+            historialDistancia.Add(DistanciaMinimaActual());
+            panelGrafica.Invalidate();
+
+            ActualizarAlarma(sonido);
+            RevisarLlegadas();
         }
 
         // informa de si los vuelos entraran en conflicto o no
@@ -742,6 +1073,8 @@ namespace Interfaz
                         listaAviones.RestartList();
                         historialposiciones.Clear();
                         numPasos = 0;
+                        alarmaActiva = false;
+                        ReiniciarExtras("Velocidad de " + id + " cambiada a " + nuevaVel + ". Simulación reiniciada");
                         ActualizarAlarma(false);
                         MessageBox.Show("Velocidad del vuelo cambiada");
                     }
@@ -775,6 +1108,14 @@ namespace Interfaz
                     historialposiciones.Pop();
                 }
                 numPasos--;
+
+                // Quitamos también el último punto de la gráfica
+                if (historialDistancia.Count > 1)
+                {
+                    historialDistancia.RemoveAt(historialDistancia.Count - 1);
+                }
+                panelGrafica.Invalidate();
+                AnadirRegistro("Paso deshecho");
 
                 // volvemos a comprobar si hay conflicto despues de deshacer el paso
                 ActualizarAlarma(false);
@@ -867,6 +1208,8 @@ namespace Interfaz
             listaAviones.RestartList();
             historialposiciones.Clear();
             numPasos = 0;
+            alarmaActiva = false;
+            ReiniciarExtras("Conflicto resuelto cambiando velocidades. Simulación reiniciada");
             ActualizarAlarma(false);
 
             MessageBox.Show("Conflicto resuelto. La simulación se ha reiniciado.");
@@ -888,6 +1231,8 @@ namespace Interfaz
             historialposiciones.Clear();
             numPasos = 0;
 
+            alarmaActiva = false;
+            ReiniciarExtras("Simulación reiniciada");
             ActualizarAlarma(false);
 
             MessageBox.Show("Todos los vuelos han vuelto a su posición inicial.");
