@@ -188,7 +188,7 @@ namespace Interfaz
             botonSaltar = new Button();
             botonSaltar.Text = "Saltar al conflicto";
             botonSaltar.Size = corregirVelBtn.Size;
-            botonSaltar.Location = new Point(corregirVelBtn.Left - corregirVelBtn.Width - 10, corregirVelBtn.Top);
+            botonSaltar.Location = new Point(corregirVelBtn.Left - corregirVelBtn.Width - 40, corregirVelBtn.Top);
             botonSaltar.Click += new EventHandler(botonSaltar_Click);
             this.Controls.Add(botonSaltar);
             TemaVisual.EstilizarBoton(botonSaltar);
@@ -311,7 +311,7 @@ namespace Interfaz
             int areaAlto = alto - margenSup - margenInf;
 
             SolidBrush texto = new SolidBrush(Color.FromArgb(190, 205, 225));
-            g.DrawString("DISTANCIA MÍNIMA ENTRE AVIONES", fuentePequena, texto, 8, 6);
+            g.DrawString("DISTANCIA MÍNIMA ENTRE LOS AVIONES MAS CERCANOS", fuentePequena, texto, 8, 6);
 
             // Valor máximo del eje vertical
             double maximo = distanciaSeguridad * 1.5;

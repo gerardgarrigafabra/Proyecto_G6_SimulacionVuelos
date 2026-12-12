@@ -81,6 +81,7 @@ namespace Interfaz
                 {
                     avionEscogido.SetVelocidad(nuevaVelocidad);
                     CargarFila(); // refrescamos la tabla con la nueva velocidad
+                    Close();
                 }
                 else
                 {
@@ -93,7 +94,6 @@ namespace Interfaz
             }
 
         }
-
 
     }
 }

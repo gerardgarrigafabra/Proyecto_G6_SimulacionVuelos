@@ -103,7 +103,7 @@ namespace Interfaz
 
             // Botones de acción principal
             if (boton.Text == "Entrar" || boton.Text == "Registrar" || boton.Text == "Insertar datos" ||
-                boton.Text == "Cargar" || boton.Text == "Mover Vuelos" || boton.Text == "Insertar")
+                boton.Text == "Cargar" || boton.Text == "Mover Vuelos" || boton.Text == "Insertar" || boton.Text == "Cargar fichero con Flight Plans")
             {
                 fondo = Color.FromArgb(0, 110, 190);
                 borde = ColorAcento;
