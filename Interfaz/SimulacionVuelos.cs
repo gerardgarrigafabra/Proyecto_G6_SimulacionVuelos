@@ -39,6 +39,21 @@ namespace Interfaz
         List<double> historialDistancia = new List<double>();   // distancia mínima entre aviones en cada paso
         List<string> llegadosAvisados = new List<string>();     // vuelos cuya llegada ya está en el registro
 
+        // Predicción del conflicto (se calcula simulando el futuro con copias de los vuelos)
+        bool prediccionPendiente = true;     // true = hay que volver a calcularla
+        int pasosParaConflicto = -1;         // -1 = no se prevé conflicto
+        int pasosPrediccionAnterior = -1;    // sirve para avisar con un pitido solo una vez
+        float xPrediccion = 0;
+        float yPrediccion = 0;
+        string textoPrediccion = "";
+
+        // Velocidad de la simulación automática
+        int factorVelocidad = 1;             // 1, 2 o 5
+        int intervaloAuto = 100;             // milisegundos entre pasos en el movimiento automático
+        Button botonVelocidad;
+        Button botonCaptura;
+        Button botonSonido;
+
         Color[] coloresCompania = new Color[]
         {
             Color.FromArgb(0, 200, 255),     // cian
@@ -138,6 +153,11 @@ namespace Interfaz
         {
             contadorRadar++;
 
+            if (prediccionPendiente == true)
+            {
+                CalcularPrediccion();
+            }
+
             anguloBarrido = anguloBarrido + 3;
             if (anguloBarrido >= 360)
             {
@@ -192,6 +212,34 @@ namespace Interfaz
             botonSaltar.Click += new EventHandler(botonSaltar_Click);
             this.Controls.Add(botonSaltar);
             TemaVisual.EstilizarBoton(botonSaltar);
+
+            // Dos botones debajo del radar: velocidad de la simulación y captura de pantalla
+            this.ClientSize = new Size(this.ClientSize.Width, Panel.Bottom + 12 + 56);
+
+            botonVelocidad = new Button();
+            botonVelocidad.Text = "Velocidad: x1";
+            botonVelocidad.Size = new Size(240, 44);
+            botonVelocidad.Location = new Point(Panel.Left, Panel.Bottom + 10);
+            botonVelocidad.Click += new EventHandler(botonVelocidad_Click);
+            this.Controls.Add(botonVelocidad);
+            TemaVisual.EstilizarBoton(botonVelocidad);
+
+            botonCaptura = new Button();
+            botonCaptura.Text = "Captura del radar";
+            botonCaptura.Size = new Size(240, 44);
+            botonCaptura.Location = new Point(Panel.Left + 260, Panel.Bottom + 10);
+            botonCaptura.Click += new EventHandler(botonCaptura_Click);
+            this.Controls.Add(botonCaptura);
+            TemaVisual.EstilizarBoton(botonCaptura);
+
+            // Botón para silenciar / activar los sonidos (debajo del registro)
+            botonSonido = new Button();
+            botonSonido.Text = "Sonido: ON";
+            botonSonido.Size = new Size(340, 44);
+            botonSonido.Location = new Point(Panel.Right + 12, Panel.Bottom + 10);
+            botonSonido.Click += new EventHandler(botonSonido_Click);
+            this.Controls.Add(botonSonido);
+            TemaVisual.EstilizarBoton(botonSonido);
 
             // Gráfica (arriba a la derecha del radar)
             panelGrafica = new Panel();
@@ -255,6 +303,7 @@ namespace Interfaz
                 {
                     llegadosAvisados.Add(vuelo.GetId());
                     AnadirRegistro("Vuelo " + vuelo.GetId() + " ha llegado a su destino");
+                    TemaVisual.Sonido("llegada");
                 }
             }
         }
@@ -380,6 +429,176 @@ namespace Interfaz
             lineaSeg.Dispose();
         }
 
+        // Activa o silencia todos los sonidos
+        private void botonSonido_Click(object sender, EventArgs e)
+        {
+            if (TemaVisual.SonidoActivado == true)
+            {
+                TemaVisual.SonidoActivado = false;
+                botonSonido.Text = "Sonido: OFF";
+            }
+            else
+            {
+                TemaVisual.SonidoActivado = true;
+                botonSonido.Text = "Sonido: ON";
+            }
+        }
+
+        // Cambia la velocidad del movimiento automático: x1 -> x2 -> x5 -> x1
+        private void botonVelocidad_Click(object sender, EventArgs e)
+        {
+            if (factorVelocidad == 1)
+            {
+                factorVelocidad = 2;
+                intervaloAuto = 50;
+            }
+            else if (factorVelocidad == 2)
+            {
+                factorVelocidad = 5;
+                intervaloAuto = 20;
+            }
+            else
+            {
+                factorVelocidad = 1;
+                intervaloAuto = 100;
+            }
+
+            botonVelocidad.Text = "Velocidad: x" + factorVelocidad;
+            timer1.Interval = intervaloAuto;
+        }
+
+        // Guarda el radar tal y como se ve ahora en una imagen PNG
+        private void botonCaptura_Click(object sender, EventArgs e)
+        {
+            SaveFileDialog dialogo = new SaveFileDialog();
+            dialogo.Filter = "Imagen PNG|*.png";
+            dialogo.Title = "Guardar captura del radar";
+            dialogo.FileName = "radar_paso_" + numPasos + ".png";
+            dialogo.ShowDialog();
+
+            if (dialogo.FileName != "")
+            {
+                try
+                {
+                    buffer.Save(dialogo.FileName, System.Drawing.Imaging.ImageFormat.Png);
+                    AnadirRegistro("Captura guardada");
+                    TemaVisual.Sonido("captura");
+                    MessageBox.Show("Captura guardada");
+                }
+                catch (Exception)
+                {
+                    MessageBox.Show("ERROR: no se ha podido guardar la imagen");
+                }
+            }
+        }
+
+        // PREDICCIÓN: copia los vuelos en su posición actual y simula el futuro paso a paso.
+        // Si en algún paso dos copias quedan a menos de la distancia de seguridad, guarda cuántos pasos faltan y dónde será.
+        private void CalcularPrediccion()
+        {
+            prediccionPendiente = false;
+            pasosParaConflicto = -1;
+
+            if (alarmaActiva == true || listaAviones.TodosHanLlegado() == true)
+            {
+                pasosPrediccionAnterior = -1;
+                return;
+            }
+
+            // Copias de los vuelos (el constructor las deja en la posición actual)
+            List<FlightPlan> copias = new List<FlightPlan>();
+            for (int i = 0; i < listaAviones.GetListSize(); i++)
+            {
+                FlightPlan v = listaAviones.GetFlightPlan(i);
+                copias.Add(new FlightPlan(v.GetId(),
+                    v.GetCurrentPosition().GetX(), v.GetCurrentPosition().GetY(),
+                    v.GetFinalPosition().GetX(), v.GetFinalPosition().GetY(), v.GetVelocidad()));
+            }
+
+            int paso = 0;
+            bool encontrado = false;
+            bool todosLlegados = false;
+
+            while (encontrado == false && todosLlegados == false && paso < 3000)
+            {
+                paso++;
+                todosLlegados = true;
+
+                for (int i = 0; i < copias.Count; i++)
+                {
+                    copias[i].Mover(tiempoCiclo);
+                    if (copias[i].HasArrived() == false)
+                    {
+                        todosLlegados = false;
+                    }
+                }
+
+                for (int i = 0; i < copias.Count && encontrado == false; i++)
+                {
+                    for (int j = i + 1; j < copias.Count && encontrado == false; j++)
+                    {
+                        if (copias[i].Conflicto(copias[j], distanciaSeguridad) == true)
+                        {
+                            encontrado = true;
+                            pasosParaConflicto = paso;
+                            xPrediccion = (float)(copias[i].GetCurrentPosition().GetX() + copias[j].GetCurrentPosition().GetX()) / 2f;
+                            yPrediccion = (float)(copias[i].GetCurrentPosition().GetY() + copias[j].GetCurrentPosition().GetY()) / 2f;
+                            textoPrediccion = copias[i].GetId() + " - " + copias[j].GetId();
+                        }
+                    }
+                }
+            }
+
+            // Pitido de aviso cuando el conflicto previsto está a 10 pasos o menos (solo la primera vez)
+            if (pasosParaConflicto >= 0 && pasosParaConflicto <= 10 &&
+                (pasosPrediccionAnterior < 0 || pasosPrediccionAnterior > 10))
+            {
+                TemaVisual.Sonido("aviso");
+            }
+            pasosPrediccionAnterior = pasosParaConflicto;
+        }
+
+        // Dibuja el anillo ámbar que pulsa en el punto donde se producirá el conflicto
+        private void DibujarPrediccion(Graphics g)
+        {
+            if (pasosParaConflicto < 0)
+            {
+                return;
+            }
+
+            // El radio crece y se encoge con el contador (efecto de latido)
+            float latido = (contadorRadar % 20) / 20f;
+            float radio = 14 + latido * 14;
+            int alfa = 220 - (int)(latido * 170);
+
+            Pen anillo = new Pen(Color.FromArgb(alfa, 255, 190, 40), 2f);
+            g.DrawEllipse(anillo, xPrediccion - radio, yPrediccion - radio, radio * 2, radio * 2);
+            Pen fijo = new Pen(Color.FromArgb(230, 255, 190, 40), 1.5f);
+            g.DrawEllipse(fijo, xPrediccion - 8, yPrediccion - 8, 16, 16);
+            g.DrawLine(fijo, xPrediccion - 12, yPrediccion, xPrediccion + 12, yPrediccion);
+            g.DrawLine(fijo, xPrediccion, yPrediccion - 12, xPrediccion, yPrediccion + 12);
+
+            // Texto con la cuenta atrás; se mueve si está cerca de un borde
+            string texto = "CONFLICTO EN " + pasosParaConflicto + " PASOS";
+            float xt = xPrediccion + 18;
+            if (xt > TAMANO - 150)
+            {
+                xt = xPrediccion - 168;
+            }
+            float yt = yPrediccion + 16;
+            if (yt > TAMANO - 40)
+            {
+                yt = yPrediccion - 36;
+            }
+            SolidBrush pincel = new SolidBrush(Color.FromArgb(255, 200, 60));
+            g.DrawString(texto, fuenteId, pincel, xt, yt);
+            g.DrawString(textoPrediccion, fuentePequena, pincel, xt, yt + 14);
+
+            pincel.Dispose();
+            anillo.Dispose();
+            fijo.Dispose();
+        }
+
         // Avanza la simulación paso a paso hasta que dos aviones entran en conflicto
         private void botonSaltar_Click(object sender, EventArgs e)
         {
@@ -411,7 +630,7 @@ namespace Interfaz
             }
             else
             {
-                SystemSounds.Exclamation.Play();
+                TemaVisual.Sonido("conflicto");
             }
         }
 
@@ -440,6 +659,7 @@ namespace Interfaz
             DibujarEstelas(g);
             DibujarCirculos(g);
             DibujarConflictos(g);
+            DibujarPrediccion(g);
             DibujarAviones(g);
             DibujarMarcoAlarma(g);
             DibujarTarjeta(g);
@@ -793,6 +1013,12 @@ namespace Interfaz
                 g.DrawString("SIMULACIÓN COMPLETADA", fuenteId, verde, zonaEstado, derecha);
                 verde.Dispose();
             }
+            else if (pasosParaConflicto >= 0)
+            {
+                SolidBrush ambar = new SolidBrush(Color.FromArgb(255, 190, 40));
+                g.DrawString("CONFLICTO EN " + pasosParaConflicto + " PASOS", fuenteId, ambar, zonaEstado, derecha);
+                ambar.Dispose();
+            }
             else
             {
                 SolidBrush verde = new SolidBrush(Color.FromArgb(60, 220, 140));
@@ -946,12 +1172,13 @@ namespace Interfaz
         private void ActualizarAlarma(bool sonido)
         {
             bool conflicto = listaAviones.HayConflicto(distanciaSeguridad);
+            prediccionPendiente = true;     // la predicción hay que volver a calcularla
 
             if (conflicto == true && alarmaActiva == false)
             {
                 if (sonido == true)
                 {
-                    SystemSounds.Exclamation.Play();
+                    TemaVisual.Sonido("conflicto");
                 }
                 AnadirRegistro("¡CONFLICTO! " + TextoConflicto());
             }
@@ -1028,7 +1255,7 @@ namespace Interfaz
         {
             if (AutoMov.Text == "Movimiento Automatico")
             {
-                timer1.Interval = 100;
+                timer1.Interval = intervaloAuto;
                 timer1.Start();
 
                 AutoMov.Text = "PARAR";
@@ -1200,6 +1427,7 @@ namespace Interfaz
 
             if (sigueHabiendoConflicto == true)
             {
+                TemaVisual.Sonido("error");
                 MessageBox.Show("No se ha podido resolver el conflicto cambiando la velocidad.");
                 return;
             }
@@ -1212,6 +1440,7 @@ namespace Interfaz
             ReiniciarExtras("Conflicto resuelto cambiando velocidades. Simulación reiniciada");
             ActualizarAlarma(false);
 
+            TemaVisual.Sonido("resuelto");
             MessageBox.Show("Conflicto resuelto. La simulación se ha reiniciado.");
         }
 

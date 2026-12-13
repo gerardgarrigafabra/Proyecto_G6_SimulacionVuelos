@@ -44,10 +44,12 @@ namespace Interfaz
             if (usuarios.Autenticar(textBoxUsuario.Text, textBoxPassword.Text) == true)
             {
                 autenticado = true;
+                TemaVisual.Sonido("ok");
                 Close();
             }
             else
             {
+                TemaVisual.Sonido("error");
                 MessageBox.Show("Usuario o contraseña incorrectos");
             }
         }

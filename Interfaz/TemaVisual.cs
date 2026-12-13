@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+using System.IO;
+using System.Media;
 using System.Windows.Forms;
 
 namespace Interfaz
@@ -11,6 +13,172 @@ namespace Interfaz
     // Uso: al final del constructor de cada formulario se llama TemaVisual.Aplicar(this);
     public class TemaVisual
     {
+        // ============================================================
+        //   SONIDOS (se generan con código, no hacen falta ficheros de audio)
+        // ============================================================
+
+        public static bool SonidoActivado = true;      // false = todo en silencio
+        static Dictionary<string, SoundPlayer> sonidos = new Dictionary<string, SoundPlayer>();
+
+        // Reproduce un sonido: "clic", "conflicto", "aviso", "resuelto", "llegada", "captura", "ok" o "error"
+        public static void Sonido(string nombre)
+        {
+            if (SonidoActivado == false)
+            {
+                return;
+            }
+
+            try
+            {
+                // La primera vez que se pide un sonido se crea y se guarda para las siguientes
+                if (sonidos.ContainsKey(nombre) == false)
+                {
+                    byte[] datos = CrearWav(nombre);
+                    if (datos == null)
+                    {
+                        return;
+                    }
+                    sonidos.Add(nombre, new SoundPlayer(new MemoryStream(datos)));
+                }
+                sonidos[nombre].Play();     // Play() suena en segundo plano, no bloquea el programa
+            }
+            catch (Exception)
+            {
+                // Si el ordenador no tiene sonido, el programa sigue funcionando igual
+            }
+        }
+
+        // Se ejecuta al pulsar cualquier botón con el tema aplicado
+        private static void SonidoBoton(object sender, MouseEventArgs e)
+        {
+            Sonido("clic");
+        }
+
+        // Cada sonido es una lista de notas: frecuencia (Hz) y duración (ms).
+        // Frecuencia 0 = silencio, frecuencia -1 = ruido (sirve para el "click" de la cámara).
+        private static byte[] CrearWav(string nombre)
+        {
+            double[] frecuencias;
+            int[] duraciones;
+            double volumen = 0.5;
+
+            if (nombre == "clic")
+            {
+                frecuencias = new double[] { 900 };
+                duraciones = new int[] { 35 };
+                volumen = 0.3;
+            }
+            else if (nombre == "conflicto")
+            {
+                // Sirena: alterna dos notas
+                frecuencias = new double[] { 880, 660, 880, 660, 880, 660 };
+                duraciones = new int[] { 140, 140, 140, 140, 140, 140 };
+                volumen = 0.6;
+            }
+            else if (nombre == "aviso")
+            {
+                // Dos pitidos cortos
+                frecuencias = new double[] { 1100, 0, 1100 };
+                duraciones = new int[] { 70, 60, 70 };
+                volumen = 0.4;
+            }
+            else if (nombre == "resuelto")
+            {
+                // Acorde ascendente
+                frecuencias = new double[] { 523, 659, 784, 1047 };
+                duraciones = new int[] { 100, 100, 100, 220 };
+                volumen = 0.5;
+            }
+            else if (nombre == "llegada")
+            {
+                frecuencias = new double[] { 1047, 1319 };
+                duraciones = new int[] { 110, 200 };
+                volumen = 0.4;
+            }
+            else if (nombre == "captura")
+            {
+                frecuencias = new double[] { -1, 0, 1500 };
+                duraciones = new int[] { 70, 40, 50 };
+                volumen = 0.4;
+            }
+            else if (nombre == "ok")
+            {
+                frecuencias = new double[] { 660, 880 };
+                duraciones = new int[] { 90, 160 };
+                volumen = 0.4;
+            }
+            else if (nombre == "error")
+            {
+                frecuencias = new double[] { 180, 130 };
+                duraciones = new int[] { 150, 220 };
+                volumen = 0.5;
+            }
+            else
+            {
+                return null;
+            }
+
+            int frecuenciaMuestreo = 22050;
+            MemoryStream memoria = new MemoryStream();
+            BinaryWriter escritor = new BinaryWriter(memoria);
+            Random azar = new Random(1);
+
+            // Primero se calcula cuántas muestras tiene en total
+            int total = 0;
+            for (int n = 0; n < duraciones.Length; n++)
+            {
+                total = total + frecuenciaMuestreo * duraciones[n] / 1000;
+            }
+
+            // Cabecera del fichero WAV (formato estándar: 16 bits, mono)
+            escritor.Write(new char[] { 'R', 'I', 'F', 'F' });
+            escritor.Write(36 + total * 2);
+            escritor.Write(new char[] { 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ' });
+            escritor.Write(16);
+            escritor.Write((short)1);
+            escritor.Write((short)1);
+            escritor.Write(frecuenciaMuestreo);
+            escritor.Write(frecuenciaMuestreo * 2);
+            escritor.Write((short)2);
+            escritor.Write((short)16);
+            escritor.Write(new char[] { 'd', 'a', 't', 'a' });
+            escritor.Write(total * 2);
+
+            // Muestras: onda senoidal con subida y bajada suaves para que no haga "clic" al empezar y acabar
+            for (int n = 0; n < frecuencias.Length; n++)
+            {
+                int muestras = frecuenciaMuestreo * duraciones[n] / 1000;
+                for (int k = 0; k < muestras; k++)
+                {
+                    double envolvente = 1;
+                    int borde = muestras / 6;
+                    if (borde > 0 && k < borde)
+                    {
+                        envolvente = (double)k / borde;
+                    }
+                    if (borde > 0 && k > muestras - borde)
+                    {
+                        envolvente = (double)(muestras - k) / borde;
+                    }
+
+                    double valor = 0;
+                    if (frecuencias[n] > 0)
+                    {
+                        valor = Math.Sin(2 * Math.PI * frecuencias[n] * k / frecuenciaMuestreo);
+                    }
+                    else if (frecuencias[n] < 0)
+                    {
+                        valor = azar.NextDouble() * 2 - 1;
+                    }
+
+                    escritor.Write((short)(valor * envolvente * volumen * 32000));
+                }
+            }
+
+            escritor.Flush();
+            return memoria.ToArray();
+        }
+
         // ---------- Paleta de colores (se usa en toda la aplicación) ----------
         public static Color ColorFondo = Color.FromArgb(8, 18, 32);
         public static Color ColorPanel = Color.FromArgb(18, 34, 56);
@@ -127,6 +295,10 @@ namespace Interfaz
             boton.Font = new Font("Segoe UI", boton.Font.Size, FontStyle.Bold);
             boton.Cursor = Cursors.Hand;
             boton.UseVisualStyleBackColor = false;
+
+            // Sonido al pulsar (se quita antes por si el botón ya lo tenía, para que no suene dos veces)
+            boton.MouseDown -= SonidoBoton;
+            boton.MouseDown += SonidoBoton;
         }
 
         // Tabla oscura con cabecera azul, filas alternadas y sin fila vacía para añadir
